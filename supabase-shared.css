@@ -183,3 +183,69 @@ html.dk .sbx-worldlink{color:#c9efdd}
   .sbx-book-cover{width:50px;flex-basis:50px}
   .sbx-bookdetail-cover{width:78px;flex-basis:78px}
 }
+
+/* ============================================================================
+ * 전체 화면 로그인 잠금 게이트 (v1.1.0)
+ *   · index.html <html class="bb-locked"> 이면 게이트(#bookssukFullGate)가 아닌 body 자식은
+ *     첫 페인트 전부터 보이지 않는다. 승인된 회원(approved)이 되면 JS가 bb-locked 를 뗀다.
+ *   · 북쑥 포리스트 그린(#183d32) + 순백(#fff) 테마, 모바일 우선 · 데스크톱 중앙 정렬.
+ * ========================================================================== */
+html.bb-locked,html.bb-locked body{overflow:hidden!important;height:100%}
+html.bb-locked body > *:not(#bookssukFullGate){visibility:hidden!important;pointer-events:none!important}
+#bookssukFullGate{position:fixed;inset:0;z-index:2147483600;box-sizing:border-box;width:100%;min-height:100vh;min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:max(24px,env(safe-area-inset-top)) 20px max(24px,env(safe-area-inset-bottom));overflow-y:auto;background:#fff;color:#183d32;visibility:visible!important;pointer-events:auto!important;overscroll-behavior:contain;
+  font-family:var(--app-font,-apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',system-ui,sans-serif);-webkit-font-smoothing:antialiased;text-align:left}
+#bookssukFullGate *{box-sizing:border-box}
+.bbg-panel{width:100%;max-width:420px;margin:auto;padding:8px 0;background:#fff;display:flex;flex-direction:column;align-items:stretch;gap:12px;text-align:left}
+@media(min-width:720px){
+  #bookssukFullGate{padding:36px}
+  .bbg-panel{max-width:440px;padding:34px 32px;border:1px solid #e3eae6;border-radius:26px;box-shadow:0 18px 46px rgba(24,61,50,.08)}
+}
+.bbg-brand{display:flex;flex-direction:column;align-items:flex-start;gap:8px;margin-bottom:2px}
+.bbg-brand.top{flex-direction:row;align-items:center;gap:9px;margin-bottom:0}
+.bbg-mark{width:56px;height:56px;border-radius:16px;background:#183d32;color:#fff;display:grid;place-items:center;flex:none}
+.bbg-mark svg{width:32px;height:32px;display:block}
+.bbg-mark.small{width:36px;height:36px;border-radius:11px}
+.bbg-mark.small svg{width:21px;height:21px}
+.bbg-wordmark{font-size:30px;font-weight:850;letter-spacing:-.05em;color:#183d32;line-height:1.1}
+.bbg-wordmark.small{font-size:20px;font-weight:800;letter-spacing:-.04em}
+.bbg-tagline{margin:0;font-size:15px;font-weight:650;color:#446257;letter-spacing:-.02em;line-height:1.4}
+.bbg-title{margin:2px 0 0;font-size:21px;font-weight:850;letter-spacing:-.04em;line-height:1.32;color:#183d32;overflow-wrap:anywhere}
+.bbg-desc{margin:0;font-size:13.5px;line-height:1.65;color:#4b5f57;overflow-wrap:anywhere}
+.bbg-desc b{color:#183d32}
+.bbg-note{margin:0;padding:11px 12px;border-radius:12px;background:#f1f6f3;border:1px solid #dbe8e1;font-size:12.5px;line-height:1.6;color:#29473c;overflow-wrap:anywhere}
+.bbg-small{margin:0;font-size:11.5px;color:#71827a;line-height:1.5;overflow-wrap:anywhere}
+.bbg-notice{margin:0;padding:10px 12px;border-radius:12px;background:#fff5e6;border:1px solid #f2dcb8;color:#7a4a0c;font-size:12.5px;line-height:1.55;overflow-wrap:anywhere}
+.bbg-error{margin:0;min-height:1em;font-size:12.5px;line-height:1.5;color:#b3261e;overflow-wrap:anywhere}
+.bbg-error:empty{display:none}
+.bbg-spinner{width:34px;height:34px;border-radius:50%;border:3px solid #dbe8e1;border-top-color:#183d32;animation:bbgspin .8s linear infinite;margin:14px 0 2px}
+@keyframes bbgspin{to{transform:rotate(360deg)}}
+.bbg-checking-text{margin:0;font-size:13.5px;color:#4b5f57;font-weight:650}
+.bbg-oauth{display:grid;gap:9px}
+.bbg-oauth button{display:flex;align-items:center;justify-content:center;gap:9px;width:100%;min-height:52px;padding:11px 14px;border-radius:14px;border:1px solid #d6e0da;font:inherit;font-size:15px;font-weight:750;cursor:pointer;position:relative;-webkit-tap-highlight-color:transparent}
+.bbg-oauth button.google{background:#fff;border-color:#dadce0;color:#1f1f1f}
+.bbg-oauth button.kakao{background:#fee500;border-color:#f0d800;color:#2b1c00}
+.bbg-oauth button:disabled{opacity:.55;cursor:default}
+.bbg-ico{display:grid;place-items:center;width:24px;height:24px;border-radius:50%;font-size:13px;font-weight:850;flex:none;background:#f1f3f4}
+.bbg-oauth button.google .bbg-ico{background:#fff;border:1px solid #dadce0;color:#1a73e8}
+.bbg-oauth button.kakao .bbg-ico{background:#3c1e1e;color:#fee500}
+.bbg-wait{font-style:normal;font-size:10.5px;font-weight:700;padding:2px 7px;border-radius:99px;background:rgba(0,0,0,.08);color:inherit;opacity:.8}
+.bbg-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;width:100%;min-height:48px;padding:10px 14px;border-radius:14px;border:1px solid #d6e0da;background:#fff;color:#183d32;font:inherit;font-size:14px;font-weight:750;cursor:pointer;line-height:1.25;-webkit-tap-highlight-color:transparent}
+.bbg-btn.primary{background:#183d32;border-color:#183d32;color:#fff}
+.bbg-btn.ghost{background:#fff;border-color:#d6e0da;color:#2d4a3f}
+.bbg-btn.small{width:auto;min-height:38px;padding:7px 11px;font-size:12.5px;border-radius:11px}
+.bbg-btn:disabled{opacity:.55;cursor:default}
+.bbg-btn:focus-visible,.bbg-oauth button:focus-visible,.bbg-form input:focus-visible{outline:2px solid #75a58e;outline-offset:2px}
+.bbg-form{display:flex;flex-direction:column;gap:6px;min-width:0;margin:0}
+.bbg-form label{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px;font-size:12.5px;font-weight:750;color:#183d32}
+.bbg-form label small{font-weight:500;font-size:11px;color:#71827a}
+.bbg-form input{width:100%;min-width:0;min-height:48px;padding:10px 12px;border:1px solid #d6e0da;border-radius:12px;background:#fff;color:#183d32;font:inherit;font-size:16px;font-weight:500;appearance:none;-webkit-appearance:none}
+.bbg-form input::placeholder{color:#9aa9a2}
+.bbg-form input+label{margin-top:6px}
+.bbg-row{display:flex;gap:7px;align-items:center;flex-wrap:wrap}
+.bbg-pill{align-self:flex-start;display:inline-block;padding:4px 10px;border-radius:99px;font-size:11px;font-weight:750;line-height:1.4}
+.bbg-pill.amber{background:#fff5e6;color:#8a5308}
+.bbg-pill.red{background:#fdecec;color:#b3261e}
+.bbg-nickrow{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;background:#f1f6f3;border:1px solid #dbe8e1;border-radius:13px;padding:10px 12px}
+.bbg-nickname{font-size:13.5px;color:#29473c;overflow-wrap:anywhere}
+.bbg-nickname b{color:#183d32}
+@media (prefers-reduced-motion:reduce){.bbg-spinner{animation-duration:2.2s}}
