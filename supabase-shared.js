@@ -1,7 +1,7 @@
 /* ============================================================================
  * 북쑥 공용 서버(Supabase) 연동 모듈 — v1.0.0
  *   · 모두의 책장(shared_books / notes / likes) + 커뮤니티(posts / comments)
- *   · 카카오·구글 OAuth + 닉네임 + 초대코드 + 관리자 승인(둘 다 통과해야 이용)
+ *   · 카카오·구글 OAuth + 닉네임만 정하면 바로 가입(별도 코드·승인 절차 없음)
  *   · 개인 독서 기록·출석 달력·학교 PDF·아이 정보는 절대 서버로 보내지 않는다(100% 로컬).
  *   · 프론트에는 Project URL 과 공개 Publishable key 만 들어 있다. 비밀 키 없음.
  *   · 이 파일 하나만 고치면 되도록 index.html 쪽은 head link + script 2줄만 연결한다.
@@ -51,7 +51,7 @@
     board: 'all', postId: '', commentDrafts: {},
     bookId: '', brBookId: '', bookQuery: '', bookCat: '전체', bookSort: 'recent',
     brMode: 'live',
-    adminTab: 'members', adminMembers: [], adminCodes: [], adminError: '', adminLoading: false,
+    adminTab: 'members', adminMembers: [], adminError: '', adminLoading: false,
     onboardAutoOpened: false, authSubscribed: false, inited: false
   };
 
@@ -81,7 +81,7 @@
     if (/Failed to fetch|NetworkError|Load failed|fetch failed/i.test(m)) return '인터넷 연결을 확인해 주세요.';
     if (/JWT|not authenticated|로그인이 필요/i.test(m)) return '로그인이 필요해요.';
     if (/duplicate key|unique constraint|23505/i.test(m)) return '이미 사용 중이에요. 다른 값을 입력해 주세요.';
-    if (/row-level security|42501/i.test(m) && !/[가-힣]/.test(m)) return '권한이 없어요. 관리자 승인 상태를 확인해 주세요.';
+    if (/row-level security|42501/i.test(m) && !/[가-힣]/.test(m)) return '권한이 없어요. 잠시 후 다시 시도해 주세요.';
     return m;
   }
 
@@ -94,7 +94,7 @@
   }
 
   /* ========================================================================
-   * 인증 · 가입 신청 · 데이터
+   * 인증 · 공개 가입 · 데이터
    * ====================================================================== */
   async function loadProviders() {
     S.server = 'checking';
@@ -172,7 +172,7 @@
   async function reloadData(showToast) {
     if (S.auth !== 'approved') {
       await loadProviders(); await refreshAuth();
-      if (showToast) say(S.auth === 'pending' ? '아직 승인 대기 중이에요.' : '상태를 새로 확인했어요.');
+      if (showToast) say(S.auth === 'pending' || S.auth === 'rejected' ? '닉네임을 설정하면 바로 시작할 수 있어요.' : '상태를 새로 확인했어요.');
       return;
     }
     S.dataLoading = true; rerender();
@@ -274,45 +274,36 @@
     const el = ensureModal('sbxOnboardDialog');
     const nickname = prefill || (S.me && S.me.nickname) || '';
     el.innerHTML =
-      '<div class="sbx-dialoghead"><b>북쑥 함께 쓰기 가입 신청</b><button type="button" data-sbx-close aria-label="닫기">×</button></div>' +
+      '<div class="sbx-dialoghead"><b>닉네임 설정</b><button type="button" data-sbx-close aria-label="닫기">×</button></div>' +
       '<div class="sbx-dialogbody">' +
-        '<p class="sbx-note">관리자 승인 후 <b>모두의 책장</b>과 <b>커뮤니티</b>를 함께 쓸 수 있어요.<br>내 아이 독서 기록은 이 기기에만 비공개로 남아요.</p>' +
+        '<p class="sbx-note">다른 회원에게 보일 닉네임만 정하면 바로 <b>모두의 책장</b>과 <b>커뮤니티</b>를 함께 쓸 수 있어요.<br>내 아이 독서 기록은 이 기기에만 비공개로 남아요.</p>' +
         '<label>닉네임 <small>2~20자 · 다른 회원에게 보이는 이름</small><input id="sbxOnboardNick" maxlength="20" value="' + E(nickname) + '" placeholder="예: 책읽는친구" autocomplete="nickname"></label>' +
-        '<label>초대코드 <small>관리자에게 받은 코드</small><input id="sbxOnboardCode" maxlength="32" placeholder="예: BOOKSSUK-2026" autocapitalize="characters" autocomplete="off"></label>' +
         '<p role="alert" class="sbx-error" id="sbxOnboardError"></p>' +
       '</div>' +
-      '<div class="sbx-dialogfoot"><button type="button" class="sbx-btn" data-sbx-close>나중에</button><button type="button" class="sbx-btn primary" id="sbxOnboardSubmit">가입 신청</button></div>';
+      '<div class="sbx-dialogfoot"><button type="button" class="sbx-btn" data-sbx-close>나중에</button><button type="button" class="sbx-btn primary" id="sbxOnboardSubmit">북쑥 시작하기</button></div>';
     el.querySelectorAll('[data-sbx-close]').forEach((b) => { b.onclick = () => closeModal('sbxOnboardDialog'); });
     const submit = async () => {
       const errEl = el.querySelector('#sbxOnboardError');
       const nickInput = el.querySelector('#sbxOnboardNick');
-      const codeInput = el.querySelector('#sbxOnboardCode');
       const nicknameV = String(nickInput.value || '').trim();
-      const codeV = String(codeInput.value || '').trim().toUpperCase();
       errEl.textContent = '';
       if (nicknameV.length < 2 || nicknameV.length > 20) { errEl.textContent = '닉네임은 2~20자로 입력해 주세요.'; return; }
-      if (!codeV) { errEl.textContent = '초대코드를 입력해 주세요.'; return; }
       const btn = el.querySelector('#sbxOnboardSubmit');
-      btn.disabled = true; btn.textContent = '신청 중…';
+      btn.disabled = true; btn.textContent = '시작 중…';
       try {
-        const { data, error } = await client.rpc('register_with_invite', { p_nickname: nicknameV, p_invite_code: codeV });
+        const { data, error } = await client.rpc('register_open', { p_nickname: nicknameV });
         if (error) throw error;
-        if (data && data.ok === false && data.reason === 'already_pending') {
-          closeModal('sbxOnboardDialog'); say(data.message || '이미 가입 신청한 닉네임이에요.'); await refreshAuth(); return;
-        }
-        if (data && data.ok === false && data.reason === 'already_approved') {
-          closeModal('sbxOnboardDialog'); await refreshAuth(); return;
-        }
+        if (data && data.ok === false) throw new Error(data.message || '가입을 완료하지 못했어요.');
         closeModal('sbxOnboardDialog');
-        say((data && data.message) || '가입 신청이 완료되었습니다. 관리자 승인 후 이용할 수 있어요.');
+        say('북쑥에 오신 것을 환영해요!');
         await refreshAuth();
       } catch (e) {
         errEl.textContent = niceError(e);
-        btn.disabled = false; btn.textContent = '가입 신청';
+        btn.disabled = false; btn.textContent = '북쑥 시작하기';
       }
     };
     el.querySelector('#sbxOnboardSubmit').onclick = submit;
-    el.querySelector('#sbxOnboardCode').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); submit(); } });
+    el.querySelector('#sbxOnboardNick').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); submit(); } });
     openDialog(el);
     setTimeout(() => { try { el.querySelector('#sbxOnboardNick').focus(); } catch (_) {} }, 40);
   }
@@ -614,14 +605,9 @@
   async function loadAdmin() {
     S.adminLoading = true; S.adminError = '';
     try {
-      const [m, c] = await Promise.all([
-        client.rpc('admin_list_members'),
-        client.from('invite_codes').select('code,label,max_uses,used_count,expires_at,active,created_at').order('created_at', { ascending: false })
-      ]);
+      const m = await client.rpc('admin_list_members');
       if (m.error) throw m.error;
-      if (c.error) throw c.error;
       S.adminMembers = Array.isArray(m.data) ? m.data : [];
-      S.adminCodes = Array.isArray(c.data) ? c.data : [];
     } catch (e) { S.adminError = niceError(e); }
     finally { S.adminLoading = false; }
   }
@@ -633,9 +619,9 @@
       const st = m.status;
       let btns = '';
       if (st === 'pending') btns += '<button type="button" class="sbx-btn small primary" data-sbx-admin="status" data-id="' + E(m.id) + '" data-arg="approved">승인</button><button type="button" class="sbx-btn small danger" data-sbx-admin="status" data-id="' + E(m.id) + '" data-arg="rejected">거절</button>';
-      else if (st === 'approved') btns += '<button type="button" class="sbx-btn small danger" data-sbx-admin="status" data-id="' + E(m.id) + '" data-arg="banned">정지</button>';
-      else if (st === 'rejected') btns += '<button type="button" class="sbx-btn small primary" data-sbx-admin="status" data-id="' + E(m.id) + '" data-arg="approved">승인</button>';
-      else if (st === 'banned') btns += '<button type="button" class="sbx-btn small" data-sbx-admin="status" data-id="' + E(m.id) + '" data-arg="approved">승인</button>';
+      else if (st === 'approved') btns += self ? '' : '<button type="button" class="sbx-btn small danger" data-sbx-admin="status" data-id="' + E(m.id) + '" data-arg="banned">정지</button>';
+      else if (st === 'rejected') btns += '<button type="button" class="sbx-btn small primary" data-sbx-admin="status" data-id="' + E(m.id) + '" data-arg="approved">승인</button><button type="button" class="sbx-btn small danger" data-sbx-admin="status" data-id="' + E(m.id) + '" data-arg="banned">정지</button>';
+      else if (st === 'banned' || st === 'suspended') btns += '<button type="button" class="sbx-btn small primary" data-sbx-admin="status" data-id="' + E(m.id) + '" data-arg="approved">정지 해제</button>';
       if (!self && st === 'approved') {
         btns += m.role === 'admin'
           ? '<button type="button" class="sbx-btn small" data-sbx-admin="role" data-id="' + E(m.id) + '" data-arg="member">관리자 해제</button>'
@@ -645,44 +631,25 @@
         '<span class="sbx-pill ' + statusClass(st) + '">' + E(STATUS_LABEL[st] || st) + '</span>' +
         (m.role === 'admin' ? '<span class="sbx-pill dark">관리자</span>' : '') +
         (self ? '<span class="sbx-pill gray">나</span>' : '') + '</div>' +
-        '<small class="sbx-muted">신청 ' + E(fmtDate(m.created_at)) + (m.invite_code_used ? ' · 코드 ' + E(m.invite_code_used) : '') + (m.approved_at ? ' · 승인 ' + E(fmtDate(m.approved_at)) : '') + '</small>' +
+        '<small class="sbx-muted">가입 ' + E(fmtDate(m.created_at)) + (m.approved_at ? ' · 승인 ' + E(fmtDate(m.approved_at)) : '') + '</small>' +
         '<div class="sbx-row">' + btns + '</div></div>';
     }).join('') + '</div>';
-  }
-
-  function adminCodesHtml() {
-    return '<form id="sbxCodeForm" class="sbx-form sbx-codeform">' +
-        '<label>새 초대코드<input name="code" maxlength="32" placeholder="예: BOOKSSUK-2026" autocapitalize="characters" required></label>' +
-        '<div class="sbx-two"><label>메모 (선택)<input name="label" maxlength="100" placeholder="가족·지인 초대"></label><label>최대 사용 횟수 (선택)<input name="max_uses" type="number" min="0" step="1" placeholder="비우면 무제한"></label></div>' +
-        '<label>만료일 (선택)<input name="expires" type="date"></label>' +
-        '<button type="submit" class="sbx-btn primary">초대코드 만들기</button>' +
-      '</form>' +
-      '<div class="sbx-adminlist">' + (S.adminCodes.length ? S.adminCodes.map((c) =>
-        '<div class="sbx-adminrow"><div class="sbx-adminrow-top"><b>' + E(c.code) + '</b><span class="sbx-pill ' + (c.active ? 'green' : 'gray') + '">' + (c.active ? '사용 중' : '중지됨') + '</span></div>' +
-        '<small class="sbx-muted">' + E([c.label, (c.used_count || 0) + '/' + (c.max_uses == null ? '무제한' : c.max_uses) + '회 사용', c.expires_at ? '만료 ' + fmtDate(c.expires_at) : '기한 없음'].filter(Boolean).join(' · ')) + '</small>' +
-        '<div class="sbx-row"><button type="button" class="sbx-btn small" data-sbx-admin="code-toggle" data-code="' + E(c.code) + '" data-arg="' + (c.active ? '0' : '1') + '">' + (c.active ? '사용 중지' : '다시 사용') + '</button></div></div>').join('')
-        : '<p class="sbx-muted">아직 초대코드가 없어요. 위에서 첫 초대코드를 만들어 보세요.</p>') + '</div>';
   }
 
   function renderAdminBody() {
     const body = document.getElementById('sbxAdminBody');
     if (!body) return;
-    if (S.adminLoading && !S.adminMembers.length && !S.adminCodes.length) {
+    if (S.adminLoading && !S.adminMembers.length) {
       body.innerHTML = '<p class="sbx-muted">불러오는 중…</p>'; return;
     }
-    const pendingCount = S.adminMembers.filter((m) => m.status === 'pending').length;
-    const tabs = '<div class="sbx-chips" role="tablist">' +
-      '<button type="button" class="sbx-chip ' + (S.adminTab === 'members' ? 'on' : '') + '" data-sbx-admin="tab" data-arg="members" role="tab" aria-selected="' + (S.adminTab === 'members') + '">회원 승인 (' + pendingCount + ')</button>' +
-      '<button type="button" class="sbx-chip ' + (S.adminTab === 'codes' ? 'on' : '') + '" data-sbx-admin="tab" data-arg="codes" role="tab" aria-selected="' + (S.adminTab === 'codes') + '">초대코드 (' + S.adminCodes.length + ')</button>' +
-      '</div>';
-    body.innerHTML = tabs + '<p class="sbx-error" role="alert">' + E(S.adminError || '') + '</p>' + (S.adminTab === 'codes' ? adminCodesHtml() : adminMembersHtml());
+    body.innerHTML = '<p class="sbx-muted small">회원 ' + S.adminMembers.length + '명 · 정지하거나 관리자를 지정할 수 있어요.</p>' +
+      '<p class="sbx-error" role="alert">' + E(S.adminError || '') + '</p>' + adminMembersHtml();
   }
 
   async function onAdminClick(ev) {
     const b = ev.target.closest('[data-sbx-admin]');
     if (!b) return;
     const kind = b.dataset.sbxAdmin;
-    if (kind === 'tab') { S.adminTab = b.dataset.arg === 'codes' ? 'codes' : 'members'; S.adminError = ''; renderAdminBody(); return; }
     S.adminError = '';
     b.disabled = true;
     try {
@@ -696,47 +663,9 @@
         if (error) throw error;
         say('회원 역할을 변경했어요.');
         await loadAdmin();
-      } else if (kind === 'code-toggle') {
-        const active = b.dataset.arg === '1';
-        const { error } = await client.from('invite_codes').update({ active }).eq('code', b.dataset.code);
-        if (error) throw error;
-        say(active ? '초대코드를 다시 사용할 수 있게 했어요.' : '초대코드를 중지했어요.');
-        await loadAdmin();
       }
     } catch (e) { S.adminError = niceError(e); }
     renderAdminBody(); rerender();
-  }
-
-  async function createInviteCode(form) {
-    const val = (name) => String((form.querySelector('[name="' + name + '"]') || {}).value || '').trim();
-    const code = val('code').toUpperCase();
-    const label = val('label');
-    const maxRaw = val('max_uses');
-    const expRaw = val('expires');
-    S.adminError = '';
-    if (code.length < 4 || code.length > 32) { S.adminError = '초대코드는 4~32자로 입력해 주세요.'; renderAdminBody(); return; }
-    let maxUses = null;
-    if (maxRaw !== '') {
-      const v = Number(maxRaw);
-      if (!Number.isInteger(v) || v < 0) { S.adminError = '최대 사용 횟수는 0 이상의 정수로 입력해 주세요.'; renderAdminBody(); return; }
-      maxUses = v;
-    }
-    let expires = null;
-    if (expRaw) {
-      const d = new Date(expRaw + 'T23:59:59+09:00');
-      if (isNaN(d.getTime())) { S.adminError = '만료일을 확인해 주세요.'; renderAdminBody(); return; }
-      expires = d.toISOString();
-    }
-    try {
-      const { error } = await client.from('invite_codes').insert({ code, label: label || null, max_uses: maxUses, expires_at: expires, active: true });
-      if (error) throw error;
-      await loadAdmin();
-      S.adminError = '';
-      say('초대코드를 만들었어요: ' + code);
-    } catch (e) {
-      S.adminError = /duplicate key|unique constraint|23505/i.test(String((e && (e.code || e.message)) || '')) ? '이미 같은 초대코드가 있어요.' : niceError(e);
-    }
-    renderAdminBody();
   }
 
   async function openAdmin() {
@@ -747,7 +676,7 @@
     el.querySelector('[data-sbx-close]').onclick = () => closeModal('sbxAdminDialog');
     el.addEventListener('click', onAdminClick);
     openDialog(el);
-    S.adminTab = 'members'; S.adminMembers = []; S.adminCodes = []; S.adminError = '';
+    S.adminMembers = []; S.adminError = '';
     await loadAdmin(); renderAdminBody();
   }
 
@@ -759,9 +688,7 @@
     if (S.server === 'error') return '<span class="sbx-badge warn"><i class="dot warn"></i>공용 서버 연결 안 됨</span>';
     let label = '공용 서버 연결됨 · 로그인 필요';
     if (S.auth === 'approved') label = '공용 서버 연결됨 · ' + (S.me && S.me.nickname ? S.me.nickname + ' 님' : '회원');
-    else if (S.auth === 'pending') label = '공용 서버 연결됨 · 관리자 승인 대기 중';
-    else if (S.auth === 'onboarding') label = '공용 서버 연결됨 · 가입 신청 필요';
-    else if (S.auth === 'rejected') label = '공용 서버 연결됨 · 가입 거절됨';
+    else if (S.auth === 'pending' || S.auth === 'onboarding' || S.auth === 'rejected') label = '공용 서버 연결됨 · 닉네임 설정 필요';
     else if (S.auth === 'banned') label = '공용 서버 연결됨 · 이용 제한';
     return '<span class="sbx-badge ok"><i class="dot ok"></i>' + E(label) + '</span>';
   }
@@ -789,30 +716,22 @@
     if (S.auth === 'logged_out') {
       return '<section class="sbx-card sbx-gate">' + badge + noticeBox() +
         '<h2>로그인하고 함께 써 보세요</h2>' +
-        '<p class="sbx-gate-desc">초대코드와 관리자 승인 후 <b>모두의 책장</b>·<b>커뮤니티</b>를 함께 쓸 수 있어요.<br>내 아이 독서 기록은 내 기기에만 비공개로 남아요.</p>' +
+        '<p class="sbx-gate-desc">로그인 후 <b>닉네임</b>만 정하면 바로 <b>모두의 책장</b>·<b>커뮤니티</b>를 함께 쓸 수 있어요.<br>내 아이 독서 기록은 내 기기에만 비공개로 남아요.</p>' +
         oauthButtons() +
         '<p class="sbx-muted small">로그인하면 닉네임만 다른 회원에게 보여요. 이메일은 공개되지 않아요.</p></section>';
     }
-    if (S.auth === 'onboarding') {
+    if (S.auth === 'onboarding' || S.auth === 'rejected') {
       return '<section class="sbx-card sbx-gate">' + badge + noticeBox() +
-        '<h2>가입 신청이 필요해요</h2>' +
-        '<p class="sbx-gate-desc">로그인되었어요. <b>닉네임</b>과 <b>초대코드</b>를 입력하면 관리자 승인 후 함께 쓸 수 있어요.</p>' +
-        '<div class="sbx-row"><button type="button" class="sbx-btn primary" data-act="sbxOpenOnboard">닉네임 · 초대코드 입력</button><button type="button" class="sbx-btn small" data-act="sbxSignOut">로그아웃</button></div></section>';
+        '<h2>닉네임만 정하면 바로 시작해요</h2>' +
+        '<p class="sbx-gate-desc">로그인되었어요. 다른 회원에게 보일 <b>닉네임</b>만 정하면 바로 함께 쓸 수 있어요.</p>' +
+        '<div class="sbx-row"><button type="button" class="sbx-btn primary" data-act="sbxOpenOnboard">닉네임 설정</button><button type="button" class="sbx-btn small" data-act="sbxSignOut">로그아웃</button></div></section>';
     }
     if (S.auth === 'pending') {
       return '<section class="sbx-card sbx-gate">' + badge + noticeBox() +
-        '<span class="sbx-pill amber" style="justify-self:start">승인 대기</span>' +
-        '<h2>관리자 승인 대기 중이에요</h2>' +
-        '<p class="sbx-gate-desc"><b>' + E((S.me && S.me.nickname) || '') + '</b> 님의 가입 신청을 관리자가 확인하고 있어요. 승인되면 모두의 책장과 커뮤니티를 함께 쓸 수 있어요.</p>' +
+        '<h2>닉네임을 확인해 주세요</h2>' +
+        '<p class="sbx-gate-desc"><b>' + E((S.me && S.me.nickname) || '') + '</b> 님, 바로 시작하기를 누르면 바로 함께 쓸 수 있어요.</p>' +
         '<div class="sbx-row"><button type="button" class="sbx-btn small" data-act="sbxEditNick">닉네임 변경</button><button type="button" class="sbx-btn small" data-act="sbxSignOut">로그아웃</button></div>' +
-        '<button type="button" class="sbx-btn primary" data-act="sbxRetry">승인 상태 확인</button></section>';
-    }
-    if (S.auth === 'rejected') {
-      return '<section class="sbx-card sbx-gate">' + badge + noticeBox() +
-        '<span class="sbx-pill red" style="justify-self:start">가입 거절</span>' +
-        '<h2>가입 신청이 거절되었어요</h2>' +
-        '<p class="sbx-gate-desc">새 초대코드를 받았다면 다시 신청할 수 있어요. 궁금한 점은 관리자에게 문의해 주세요.</p>' +
-        '<div class="sbx-row"><button type="button" class="sbx-btn primary" data-act="sbxOpenOnboard">다시 신청하기</button><button type="button" class="sbx-btn small" data-act="sbxSignOut">로그아웃</button></div></section>';
+        '<button type="button" class="sbx-btn primary" data-act="sbxStartOpen">바로 시작하기</button></section>';
     }
     if (S.auth === 'banned') {
       return '<section class="sbx-card sbx-gate">' + badge + noticeBox() +
@@ -837,7 +756,7 @@
     const me = S.me || {};
     return '<div class="sbx-account">' +
       '<div class="sbx-account-id"><span class="sbx-avatar">' + E(String(me.nickname || '?').slice(0, 1)) + '</span>' +
-      '<div><b>' + E(me.nickname || '') + '</b><small>' + (me.role === 'admin' ? '관리자 · ' : '') + '승인된 회원</small></div></div>' +
+      '<div><b>' + E(me.nickname || '') + '</b><small>' + (me.role === 'admin' ? '관리자 · ' : '') + '회원</small></div></div>' +
       '<div class="sbx-account-actions">' +
         (me.role === 'admin' ? '<button type="button" class="sbx-btn small dark" data-act="sbxAdminOpen">관리자 관리</button>' : '') +
         '<button type="button" class="sbx-btn small" data-act="sbxEditNick">닉네임 변경</button>' +
@@ -999,7 +918,7 @@
       '</div>' +
       '<form id="sbxSearchForm" class="sbx-search"><input name="q" value="' + E(S.bookQuery) + '" placeholder="도서명 · 저자 · ISBN 검색" aria-label="모두의 책장 검색"><button type="submit" class="sbx-btn primary">검색</button></form>' +
       '<div class="sbx-chips sbx-chips-wrap">' + ['전체'].concat(CATS).map((c) => '<button type="button" class="sbx-chip ' + (S.bookCat === c ? 'on' : '') + '" data-act="sbxBookCat" data-arg="' + E(c) + '">' + E(c) + '</button>').join('') + '</div>' +
-      '<p class="sbx-muted small">승인된 회원 ' + Object.keys(S.profiles).length + '명 · 공유된 책 ' + S.books.length + '권 · 책 정보만 공개돼요</p>' +
+      '<p class="sbx-muted small">함께하는 회원 ' + Object.keys(S.profiles).length + '명 · 공유된 책 ' + S.books.length + '권 · 책 정보만 공개돼요</p>' +
       (S.dataError ? '<p class="sbx-error" role="alert">' + E(S.dataError) + '</p>' : '') +
       (S.dataLoading && !S.dataLoaded ? '<p class="sbx-muted">불러오는 중…</p>' : '') +
       (list.length ? list.map(bookCard).join('') : '<section class="sbx-card"><p class="sbx-empty">' + (S.books.length ? '조건에 맞는 책이 없어요. 검색어나 분류를 바꿔 보세요.' : '아직 공유된 책이 없어요. 첫 책을 올려 보세요.') + '</p></section>') +
@@ -1010,7 +929,7 @@
   function patchLocalHtml(html) {
     let h = String(html || '');
     h = h.replace(/<div class="br427-scope"[\s\S]*?<\/div>/, '');
-    h = h.replace(/아직 회원 인증과 클라우드 서버가 연결되지 않았습니다\. 실제 회원 데이터가 연결되면 공개 동의한 자료만 표시됩니다\./g, '승인된 회원이 함께 보는 자료는 모두의 책장에서 불러옵니다.');
+    h = h.replace(/아직 회원 인증과 클라우드 서버가 연결되지 않았습니다\. 실제 회원 데이터가 연결되면 공개 동의한 자료만 표시됩니다\./g, '함께하는 회원이 공유한 자료는 모두의 책장에서 불러옵니다.');
     h = h.replace(/공개 서버 연결 전에는 외부로 전송하지 않습니다\./g, '이 기기의 자료는 자동으로 서버에 올라가지 않아요. 모두의 책장에서 직접 공유하기로만 올려요.');
     h = h.replace(/현재는 내 기기에만 저장됩니다\./g, '내 기기에만 저장돼요. 모두의 책장에 올리려면 직접 공유하기를 눌러 주세요.');
     h = h.replace(/공유 동의 저장 · 미게시/g, '내 기기에만 저장됨');
@@ -1033,7 +952,19 @@
         S.notice = '';
         await loadProviders(); await refreshAuth();
         rerender();
-        say(S.auth === 'pending' ? '아직 승인 대기 중이에요.' : '상태를 새로 확인했어요.');
+        say(S.auth === 'pending' || S.auth === 'rejected' ? '닉네임을 설정하면 바로 시작할 수 있어요.' : '상태를 새로 확인했어요.');
+      },
+      sbxStartOpen: async () => {
+        if (!client || !S.me || S.busy) return;
+        S.busy = 'start'; S.notice = ''; rerender();
+        try {
+          const { data, error } = await client.rpc('register_open', { p_nickname: S.me.nickname });
+          if (error) throw error;
+          if (data && data.ok === false) throw new Error(data.message || '가입을 완료하지 못했어요.');
+          S.busy = '';
+          say('북쑥에 오신 것을 환영해요!');
+          await refreshAuth();
+        } catch (e) { S.busy = ''; S.notice = niceError(e); rerender(); }
       },
       sbxOpenOnboard: () => openOnboarding(),
       sbxEditNick: () => openNickModal(),
@@ -1111,9 +1042,7 @@
         let label = '공용 서버 연결 확인 중…';
         if (S.server === 'error') label = '공용 서버 연결 안 됨';
         else if (S.auth === 'approved') label = '함께 보는 중 · ' + ((S.me && S.me.nickname) || '회원');
-        else if (S.auth === 'pending') label = '관리자 승인 대기 중';
-        else if (S.auth === 'onboarding') label = '가입 신청 필요';
-        else if (S.auth === 'rejected') label = '가입 거절됨';
+        else if (S.auth === 'pending' || S.auth === 'onboarding' || S.auth === 'rejected') label = '닉네임 설정 필요';
         else if (S.auth === 'banned') label = '이용 제한';
         else if (S.auth === 'logged_out') label = '공용 서버 연결됨 · 로그인 필요';
         html = html.replace(/<small>공개 미연결 · 내 자료<\/small>/g, '<small>' + E(label) + '</small>');
@@ -1129,7 +1058,6 @@
     if (f.dataset && f.dataset.sbxCommentForm) { ev.preventDefault(); addComment(f.dataset.sbxCommentForm, f); return; }
     if (f.id === 'sbxSearchForm') { ev.preventDefault(); const inp = f.querySelector('input[name="q"]'); S.bookQuery = inp ? String(inp.value || '').trim() : ''; rerender(); return; }
     if (f.id === 'sbxNoteForm') { ev.preventDefault(); saveNote(f.dataset.bookId, f); return; }
-    if (f.id === 'sbxCodeForm') { ev.preventDefault(); createInviteCode(f); return; }
   });
   document.addEventListener('input', (ev) => {
     const t = ev.target;
@@ -1146,7 +1074,8 @@
 
   /* ========================================================================
    * 전체 화면 로그인 잠금 게이트
-   *   · 승인된 회원(approved · admin 포함) 전에는 앱의 어떤 화면도 보이지 않는다.
+   *   · 로그인 후 닉네임을 정해 approved 가 되기 전에는 앱의 어떤 화면도 보이지 않는다.
+   *   · 별도 코드나 승인 없이 register_open 으로 즉시 가입한다.
    *   · index.html 의 <html class="bb-locked"> + supabase-shared.css 규칙으로 첫 페인트 전부터 가린다.
    *   · 개인 독서 기록(localStorage · IndexedDB)은 읽지도 지우지도 않는다.
    * ====================================================================== */
@@ -1155,7 +1084,6 @@
   let gateEl = null;
   let gateKey = '';
   let gateOnboardNick = '';
-  let gateOnboardCode = '';
   let gateOnboardError = '';
   let gateOnboardBusy = false;
   let gateNickEditing = false;
@@ -1163,16 +1091,15 @@
   let gateNickError = '';
   let gateNickBusy = false;
   let gateRetryBusy = false;
-  let gateReapply = false;
+  let gateStartBusy = false;
 
   function isGateLocked() { return document.documentElement.classList.contains(GATE_LOCK_CLASS); }
   function gateState() {
     if (!S.ready || S.auth === 'loading') return 'checking';
     if (S.auth === 'error') return 'error';
     if (S.auth === 'logged_out') return 'logged_out';
-    if (S.auth === 'onboarding') return 'onboarding';
+    if (S.auth === 'onboarding' || S.auth === 'rejected') return 'onboarding';
     if (S.auth === 'pending') return 'pending';
-    if (S.auth === 'rejected') return gateReapply ? 'onboarding' : 'rejected';
     if (S.auth === 'banned') return 'banned';
     if (S.auth === 'approved') return 'approved';
     return 'checking';
@@ -1218,24 +1145,22 @@
         '<p class="bbg-tagline">함께 만드는 우리 아이 책장</p></div>' +
         gateNotice() +
         gateOAuthButtons() +
-        '<p class="bbg-note">초대코드와 관리자 승인된 회원만 이용할 수 있어요.<br>로그인 후 개인 독서 기록은 내 기기에만 비공개로 남아요.</p>' +
+        '<p class="bbg-note">로그인 후 닉네임만 정하면 바로 이용할 수 있어요.<br>개인 독서 기록은 내 기기에만 비공개로 남아요.</p>' +
         '<p class="bbg-small">로그인하면 닉네임만 다른 회원에게 보여요. 이메일은 공개되지 않아요.</p>' +
         '</section>';
     }
     if (st === 'onboarding') {
-      const reapply = S.auth === 'rejected';
-      return '<section class="bbg-panel" aria-label="가입 신청">' +
+      const prefill = gateOnboardNick || ((S.me && S.me.nickname) || '');
+      return '<section class="bbg-panel" aria-label="닉네임 설정">' +
         '<div class="bbg-brand top">' + gateMark(true) + '<div class="bbg-wordmark small">북쑥</div></div>' +
-        '<h1 class="bbg-title">' + (reapply ? '다시 가입 신청하기' : '함께 쓰기 가입 신청') + '</h1>' +
-        '<p class="bbg-desc">' + (reapply ? '새 초대코드를 받았다면 다시 신청할 수 있어요.' : '로그인되었어요. <b>닉네임</b>과 <b>초대코드</b>를 입력하면 관리자 승인 후 이용할 수 있어요.') + '</p>' +
+        '<h1 class="bbg-title">닉네임 설정</h1>' +
+        '<p class="bbg-desc">다른 회원에게 보일 닉네임만 정하면 바로 북쑥을 이용할 수 있어요.</p>' +
         gateNotice() +
         '<form id="bbgOnboardForm" class="bbg-form" novalidate>' +
           '<label for="bbgNick">닉네임 <small>2~20자 · 다른 회원에게 보이는 이름</small></label>' +
-          '<input id="bbgNick" name="nickname" maxlength="20" autocomplete="nickname" placeholder="예: 책읽는친구" value="' + E(gateOnboardNick) + '">' +
-          '<label for="bbgCode">초대코드 <small>관리자에게 받은 코드</small></label>' +
-          '<input id="bbgCode" name="invite" maxlength="32" autocomplete="off" autocapitalize="characters" placeholder="예: BOOKSSUK-2026" value="' + E(gateOnboardCode) + '">' +
+          '<input id="bbgNick" name="nickname" maxlength="20" autocomplete="nickname" placeholder="예: 책읽는친구" value="' + E(prefill) + '">' +
           '<p class="bbg-error" id="bbgOnboardError" role="alert">' + E(gateOnboardError) + '</p>' +
-          '<button type="submit" class="bbg-btn primary" id="bbgOnboardSubmit"' + (gateOnboardBusy ? ' disabled' : '') + '>' + (gateOnboardBusy ? '신청 중…' : '가입 신청') + '</button>' +
+          '<button type="submit" class="bbg-btn primary" id="bbgOnboardSubmit"' + (gateOnboardBusy ? ' disabled' : '') + '>' + (gateOnboardBusy ? '시작 중…' : '북쑥 시작하기') + '</button>' +
         '</form>' +
         '<button type="button" class="bbg-btn ghost" data-bbg="signout">로그아웃</button>' +
         '</section>';
@@ -1251,25 +1176,13 @@
             '<button type="button" class="bbg-btn small ghost" data-bbg="nick-cancel">취소</button></div></form>'
         : '<div class="bbg-nickrow"><span class="bbg-nickname"><b>' + E(nickname) + '</b> 님</span>' +
             '<button type="button" class="bbg-btn small ghost" data-bbg="nick-edit">닉네임 변경</button></div>';
-      return '<section class="bbg-panel" aria-label="관리자 승인 대기">' +
+      return '<section class="bbg-panel" aria-label="닉네임 설정">' +
         '<div class="bbg-brand top">' + gateMark(true) + '<div class="bbg-wordmark small">북쑥</div></div>' +
-        '<span class="bbg-pill amber">승인 대기</span>' +
-        '<h1 class="bbg-title">관리자 승인 대기 중이에요</h1>' +
-        '<p class="bbg-desc"><b>' + E(nickname) + '</b> 님의 가입 신청을 관리자가 확인하고 있어요. 승인되면 북쑥의 모든 기능을 이용할 수 있어요.</p>' +
+        '<h1 class="bbg-title">닉네임을 확인해 주세요</h1>' +
+        '<p class="bbg-desc"><b>' + E(nickname) + '</b> 님, 아래 버튼을 누르면 바로 북쑥을 이용할 수 있어요.</p>' +
         nickBlock +
         gateNotice() +
-        '<button type="button" class="bbg-btn primary" data-bbg="retry"' + (gateRetryBusy ? ' disabled' : '') + '>' + (gateRetryBusy ? '확인 중…' : '승인 상태 다시 확인') + '</button>' +
-        '<button type="button" class="bbg-btn ghost" data-bbg="signout">로그아웃</button>' +
-        '</section>';
-    }
-    if (st === 'rejected') {
-      return '<section class="bbg-panel" aria-label="가입 거절">' +
-        '<div class="bbg-brand top">' + gateMark(true) + '<div class="bbg-wordmark small">북쑥</div></div>' +
-        '<span class="bbg-pill red">가입 거절</span>' +
-        '<h1 class="bbg-title">가입 신청이 거절되었어요</h1>' +
-        '<p class="bbg-desc">새 초대코드를 받았다면 다시 신청할 수 있어요. 궁금한 점은 관리자에게 문의해 주세요.</p>' +
-        gateNotice() +
-        '<button type="button" class="bbg-btn primary" data-bbg="reapply">다시 신청하기</button>' +
+        '<button type="button" class="bbg-btn primary" data-bbg="start"' + (gateStartBusy ? ' disabled' : '') + '>' + (gateStartBusy ? '시작 중…' : '바로 시작하기') + '</button>' +
         '<button type="button" class="bbg-btn ghost" data-bbg="signout">로그아웃</button>' +
         '</section>';
     }
@@ -1292,8 +1205,8 @@
     const act = btn.dataset.bbg;
     if (act === 'signin') { signIn(btn.dataset.provider); return; }
     if (act === 'retry') { gateRetry(); return; }
-    if (act === 'signout') { gateReapply = false; gateNickEditing = false; gateNickError = ''; gateOnboardError = ''; gateOnboardBusy = false; gateNickBusy = false; signOut(); syncFullGate(true); return; }
-    if (act === 'reapply') { gateReapply = true; gateOnboardError = ''; syncFullGate(true); return; }
+    if (act === 'start') { gateStartOpen(); return; }
+    if (act === 'signout') { gateNickEditing = false; gateNickError = ''; gateOnboardError = ''; gateOnboardBusy = false; gateNickBusy = false; gateStartBusy = false; signOut(); syncFullGate(true); return; }
     if (act === 'nick-edit') { gateNickEditing = true; gateNickValue = (S.me && S.me.nickname) || ''; gateNickError = ''; syncFullGate(true); return; }
     if (act === 'nick-cancel') { gateNickEditing = false; gateNickError = ''; syncFullGate(true); return; }
   }
@@ -1301,7 +1214,6 @@
     const t = ev.target;
     if (!t) return;
     if (t.id === 'bbgNick') gateOnboardNick = t.value;
-    else if (t.id === 'bbgCode') gateOnboardCode = t.value;
     else if (t.id === 'bbgPendingNick') gateNickValue = t.value;
   }
   function onGateSubmit(ev) {
@@ -1316,42 +1228,54 @@
     gateRetryBusy = false;
     syncFullGate(true);
     const st = gateState();
-    if (st === 'pending') say('아직 승인 대기 중이에요.');
-    else if (st === 'approved') say('승인되었어요. 북쑥에 오신 것을 환영해요.');
+    if (st === 'pending') say('아래 버튼을 누르면 바로 시작할 수 있어요.');
+    else if (st === 'approved') say('북쑥에 오신 것을 환영해요!');
     else if (st === 'error') say('아직 연결되지 않았어요. 잠시 후 다시 시도해 주세요.');
     else say('상태를 새로 확인했어요.');
   }
 
   async function gateSubmitOnboard() {
     if (gateOnboardBusy) return;
-    const nicknameV = String(gateOnboardNick || '').trim();
-    const codeV = String(gateOnboardCode || '').trim().toUpperCase();
+    const nickInput = gateEl ? gateEl.querySelector('#bbgNick') : null;
+    const nicknameV = String((nickInput ? nickInput.value : gateOnboardNick) || '').trim();
     gateOnboardError = '';
     if (nicknameV.length < 2 || nicknameV.length > 20) { gateOnboardError = '닉네임은 2~20자로 입력해 주세요.'; syncFullGate(true); return; }
-    if (!codeV) { gateOnboardError = '초대코드를 입력해 주세요.'; syncFullGate(true); return; }
     if (!client) { gateOnboardError = clientError || '공용 서버를 준비하지 못했어요.'; syncFullGate(true); return; }
     gateOnboardBusy = true; syncFullGate(true);
     try {
-      const { data, error } = await client.rpc('register_with_invite', { p_nickname: nicknameV, p_invite_code: codeV });
+      const { data, error } = await client.rpc('register_open', { p_nickname: nicknameV });
       if (error) throw error;
-      if (data && data.ok === false && data.reason === 'already_pending') {
-        gateOnboardBusy = false;
-        say(data.message || '이미 가입 신청한 닉네임이에요.');
-        await refreshAuth(); syncFullGate(true); return;
-      }
-      if (data && data.ok === false && data.reason === 'already_approved') {
-        gateOnboardBusy = false;
-        await refreshAuth(); syncFullGate(true); return;
-      }
-      if (data && data.ok === false) throw new Error(data.message || '가입 신청을 완료하지 못했어요.');
+      if (data && data.ok === false) throw new Error(data.message || '가입을 완료하지 못했어요.');
       gateOnboardBusy = false;
-      gateOnboardNick = ''; gateOnboardCode = ''; gateOnboardError = '';
-      say((data && data.message) || '가입 신청이 완료되었습니다. 관리자 승인 후 이용할 수 있어요.');
+      gateOnboardNick = ''; gateOnboardError = '';
+      say('북쑥에 오신 것을 환영해요!');
       await refreshAuth();
       syncFullGate(true);
     } catch (e) {
       gateOnboardBusy = false;
       gateOnboardError = niceError(e);
+      syncFullGate(true);
+    }
+  }
+
+  /* pending/rejected 로 남아 있는 예전 행: 현재 닉네임 그대로 1탭으로 바로 시작 */
+  async function gateStartOpen() {
+    if (gateStartBusy) return;
+    const nicknameV = String((S.me && S.me.nickname) || '').trim();
+    if (nicknameV.length < 2 || nicknameV.length > 20) { gateStartBusy = false; S.notice = '닉네임을 먼저 정해 주세요.'; syncFullGate(true); return; }
+    if (!client) { S.notice = clientError || '공용 서버를 준비하지 못했어요.'; syncFullGate(true); return; }
+    gateStartBusy = true; S.notice = ''; syncFullGate(true);
+    try {
+      const { data, error } = await client.rpc('register_open', { p_nickname: nicknameV });
+      if (error) throw error;
+      if (data && data.ok === false) throw new Error(data.message || '가입을 완료하지 못했어요.');
+      gateStartBusy = false;
+      say('북쑥에 오신 것을 환영해요!');
+      await refreshAuth();
+      syncFullGate(true);
+    } catch (e) {
+      gateStartBusy = false;
+      S.notice = niceError(e);
       syncFullGate(true);
     }
   }
@@ -1401,7 +1325,7 @@
     return [st, S.ready, S.busy, S.server, S.notice, S.error,
       S.providers.google, S.providers.kakao,
       (S.me && S.me.nickname) || '', (S.me && S.me.id) || '', (S.me && S.me.status) || '',
-      gateOnboardError, gateOnboardBusy, gateNickEditing, gateNickError, gateNickBusy, gateRetryBusy, gateReapply].join('|');
+      gateOnboardError, gateOnboardBusy, gateNickEditing, gateNickError, gateNickBusy, gateRetryBusy, gateStartBusy].join('|');
   }
 
   function syncFullGate(force) {

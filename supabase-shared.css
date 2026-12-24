@@ -187,7 +187,7 @@ html.dk .sbx-worldlink{color:#c9efdd}
 /* ============================================================================
  * 전체 화면 로그인 잠금 게이트 (v1.1.0)
  *   · index.html <html class="bb-locked"> 이면 게이트(#bookssukFullGate)가 아닌 body 자식은
- *     첫 페인트 전부터 보이지 않는다. 승인된 회원(approved)이 되면 JS가 bb-locked 를 뗀다.
+ *     첫 페인트 전부터 보이지 않는다. 로그인·닉네임 가입(approved)이 끝나면 JS가 bb-locked 를 뗀다.
  *   · 북쑥 포리스트 그린(#183d32) + 순백(#fff) 테마, 모바일 우선 · 데스크톱 중앙 정렬.
  * ========================================================================== */
 html.bb-locked,html.bb-locked body{overflow:hidden!important;height:100%}
